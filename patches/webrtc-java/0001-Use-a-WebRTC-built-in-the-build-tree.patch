@@ -1,0 +1,13 @@
+diff --git a/webrtc-jni/src/main/cpp/dependencies/webrtc/CMakeLists.txt b/webrtc-jni/src/main/cpp/dependencies/webrtc/CMakeLists.txt
+index 367abea..62ca74a 100644
+--- a/webrtc-jni/src/main/cpp/dependencies/webrtc/CMakeLists.txt
++++ b/webrtc-jni/src/main/cpp/dependencies/webrtc/CMakeLists.txt
+@@ -351,7 +351,7 @@ elseif(WIN32)
+     target_link_libraries(${PROJECT_NAME} D3D11 DXGI user32 gdi32 iphlpapi dmoguids msdmo secur32 strmiids winmm wmcodecdspuuid ws2_32)
+ endif()
+ 
+-if((EXISTS "${WEBRTC_LIB_PATH}" AND WEBRTC_BUILT_ARGS_MATCH) OR
++if((EXISTS "${WEBRTC_LIB_PATH}" AND (WEBRTC_BUILT_ARGS_MATCH OR WEBRTC_PREBUILT)) OR
+    (EXISTS "${WEBRTC_LIB_PATH_INSTALLED}" AND WEBRTC_INSTALLED_ARGS_MATCH))
+     message(STATUS "WebRTC: Compiled version found '${TARGET_LINK_LIB}'")
+ 

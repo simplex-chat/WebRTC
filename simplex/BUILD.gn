@@ -1,5 +1,9 @@
 import("../webrtc.gni")
 
+declare_args() {
+  simplex_jni_include_dirs = []
+}
+
 group("simplex") {
   if (is_android) {
     deps = [
@@ -8,6 +12,7 @@ group("simplex") {
     ]
   } else {
     deps = [
+      ":sx_webrtc",
       "../api:frame_transformer_factory",
       "../api/video:adapted_video_track_source",
       "../api/video:video_adapter",
@@ -16,11 +21,83 @@ group("simplex") {
   }
 }
 
+rtc_static_library("sx_webrtc") {
+  suppressed_configs += [
+    "//build/config/clang:unsafe_buffers",
+    "//build/config/compiler:thin_archive",
+  ]
+  sources = [
+    "core.cc",
+    "core.h",
+    "frame_crypto.cc",
+    "frame_crypto.h",
+    "json.cc",
+    "json.h",
+    "packet_socket_factory.cc",
+    "packet_socket_factory.h",
+    "socks5_socket.cc",
+    "socks5_socket.h",
+    "sx_webrtc.h",
+    "sxrtc.cc",
+    "sxrtc.h",
+  ]
+  if (!is_android) {
+    sources += [ "jni_webrtc_native.cc" ]
+    include_dirs = simplex_jni_include_dirs
+  }
+  deps = [
+    "../api:async_dns_resolver",
+    "../api:candidate",
+    "../api:create_modular_peer_connection_factory",
+    "../api:data_channel_interface",
+    "../api:jsep",
+    "../api:make_ref_counted",
+    "../api:packet_socket_factory",
+    "../api:peer_connection_interface",
+    "../api:rtc_error",
+    "../api:scoped_refptr",
+    "../api/crypto:frame_decryptor_interface",
+    "../api/crypto:frame_encryptor_interface",
+    "../api/environment",
+    "../api/task_queue",
+    "../api/task_queue:pending_task_safety_flag",
+    "../api/units:time_delta",
+    "../common_video",
+    "../p2p:async_stun_tcp_socket",
+    "../p2p:basic_packet_socket_factory",
+    "../p2p:candidate_pair_interface",
+    "../p2p:port",
+    "../rtc_base:async_packet_socket",
+    "../rtc_base:async_tcp_socket",
+    "../rtc_base:async_udp_socket",
+    "../rtc_base:copy_on_write_buffer",
+    "../rtc_base:ip_address",
+    "../rtc_base:logging",
+    "../rtc_base:network_constants",
+    "../rtc_base:rtc_event",
+    "../rtc_base:socket",
+    "../rtc_base:socket_adapters",
+    "../rtc_base:socket_address",
+    "../rtc_base:socket_factory",
+    "../rtc_base:ssl_adapter",
+    "../rtc_base:threading",
+    "//third_party/abseil-cpp/absl/functional:any_invocable",
+    "//third_party/jsoncpp",
+  ]
+}
+
 if (is_android) {
   rtc_shared_library("webrtc-simplex") {
-    sources = [ "../sdk/android/src/jni/jni_onload.cc" ]
+    sources = [
+      "../sdk/android/src/jni/jni_onload.cc",
+      "jni_android_factory.cc",
+      "jni_webrtc_native.cc",
+    ]
 
-    suppressed_configs += [ "//build/config/android:hide_all_but_jni_onload" ]
+    suppressed_configs += [
+      "//build/config/android:hide_all_but_jni_onload",
+      "//build/config/clang:unsafe_buffers",
+    ]
     configs += [ "//build/config/android:hide_all_but_jni" ]
     ldflags = [
       "-lEGL",
@@ -28,20 +105,71 @@ if (is_android) {
     ]
 
     deps = [
+      ":sx_webrtc",
+      "../api:create_modular_peer_connection_factory",
+      "../api:enable_media",
+      "../api:make_ref_counted",
+      "../api:peer_connection_interface",
+      "../api:scoped_refptr",
+      "../api/audio:builtin_audio_processing_builder",
+      "../api/audio_codecs:builtin_audio_decoder_factory",
+      "../api/audio_codecs:builtin_audio_encoder_factory",
+      "../api/environment",
+      "../api/environment:environment_factory",
       "../rtc_base:checks",
       "../rtc_base:logging",
       "../rtc_base:ssl_adapter",
+      "../rtc_base:threading",
       "../sdk/android:dav1d_av1_jni",
       "../sdk/android:internal_jni",
       "../sdk/android:libjingle_peerconnection_jni",
       "../sdk/android:libjingle_peerconnection_metrics_default_jni",
       "../sdk/android:native_api_jni",
+      "../sdk/android:native_api_peerconnection",
       "../sdk/android:video_egl_jni",
       "//third_party/jni_zero",
+      "//third_party/jsoncpp",
     ]
     output_extension = "so"
 
     java_targets =
         [ "../sdk/android:libjingle_peerconnection_metrics_default_java" ]
+  }
+}
+
+if (is_linux) {
+  rtc_executable("sx_webrtc_tests") {
+    testonly = true
+    suppressed_configs += [ "//build/config/clang:unsafe_buffers" ]
+    sources = [
+      "test/aes_gcm_cipher.cc",
+      "test/aes_gcm_cipher.h",
+      "test/frame_crypto_test.cc",
+      "test/socks_test.cc",
+      "test/sxrtc_test.cc",
+    ]
+    deps = [
+      ":sx_webrtc",
+      "../api:candidate",
+      "../api:make_ref_counted",
+      "../api:packet_socket_factory",
+      "../api:scoped_refptr",
+      "../api/environment",
+      "../api/environment:environment_factory",
+      "../api/units:time_delta",
+      "../common_video",
+      "../p2p:candidate_pair_interface",
+      "../rtc_base:async_packet_socket",
+      "../rtc_base:network_constants",
+      "../rtc_base:rtc_event",
+      "../rtc_base:socket_address",
+      "../rtc_base:threading",
+      "../rtc_base:timeutils",
+      "../rtc_base/network:received_packet",
+      "//testing/gtest",
+      "//testing/gtest:gtest_main",
+      "//third_party/boringssl",
+      "//third_party/jsoncpp",
+    ]
   }
 }

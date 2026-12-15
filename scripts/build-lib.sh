@@ -6,13 +6,16 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WEBRTC_DIR="${ROOT_DIR}/webrtc"
 SRC_DIR="${WEBRTC_DIR}/src"
 WEBRTC_JAVA_DIR="${ROOT_DIR}/third_party/webrtc-java"
+JNI_INCLUDE_DIR="${WEBRTC_JAVA_DIR}/webrtc-jni/src/main/cpp/dependencies/jni-voithos/include/jni"
 OUT_DIR="${ROOT_DIR}/out/${TARGET}"
 LLVM_BIN="${SRC_DIR}/third_party/llvm-build/Release+Asserts/bin"
 COMMON_GN_ARGS='is_debug=false is_component_build=false rtc_include_tests=false rtc_build_examples=false rtc_build_tools=false rtc_enable_protobuf=false'
 DESKTOP_GN_ARGS='treat_warnings_as_errors=false rtc_use_perfetto=false rtc_rust=false use_rtti=true rtc_use_h264=false rtc_use_h265=true symbol_level=0'
+LINUX_GN_ARGS="rtc_use_pipewire=true simplex_jni_include_dirs=[\"${JNI_INCLUDE_DIR}\",\"${JNI_INCLUDE_DIR}/linux\"] ${DESKTOP_GN_ARGS}"
 WEBRTC_JAVA_EXTRA_TARGETS='api/video:adapted_video_track_source api/video:video_adapter api/video:video_broadcaster api:frame_transformer_factory'
 
 GCLIENT_TARGET_CPU=
+TESTS=
 case "$TARGET" in
   android-arm64)
     GCLIENT_TARGET_OS=android
@@ -28,7 +31,8 @@ case "$TARGET" in
     GCLIENT_TARGET_OS=linux
     CPU=x64
     GN_OUT="out/${CPU}"
-    GN_ARGS="target_cpu=\"x64\" rtc_use_pipewire=true ${DESKTOP_GN_ARGS}"
+    GN_ARGS="target_cpu=\"x64\" ${LINUX_GN_ARGS}"
+    TESTS=sx_webrtc_tests
     CLASSIFIER=linux-x86_64
     TRIPLE=x86_64-linux-gnu
     SYSROOT="${SRC_DIR}/build/linux/debian_bullseye_amd64-sysroot"
@@ -38,7 +42,7 @@ case "$TARGET" in
     GCLIENT_TARGET_CPU=arm64
     CPU=arm64
     GN_OUT="out/${CPU}"
-    GN_ARGS="target_cpu=\"arm64\" custom_toolchain=\"//build/toolchain/linux:clang_arm64\" rtc_use_pipewire=true ${DESKTOP_GN_ARGS}"
+    GN_ARGS="target_cpu=\"arm64\" custom_toolchain=\"//build/toolchain/linux:clang_arm64\" ${LINUX_GN_ARGS}"
     CLASSIFIER=linux-aarch64
     TRIPLE=aarch64-linux-gnu
     SYSROOT="${SRC_DIR}/build/linux/debian_bullseye_arm64-sysroot"
@@ -127,7 +131,7 @@ build_linux() {
   git -C "$SRC_DIR" apply \
     "${WEBRTC_JAVA_DIR}"/webrtc-jni/src/main/cpp/dependencies/webrtc/patches/common/*.patch \
     "${WEBRTC_JAVA_DIR}"/webrtc-jni/src/main/cpp/dependencies/webrtc/patches/linux/*.patch
-  build_webrtc obj/libwebrtc.a obj/buildtools/third_party/libc++/libc++.a obj/buildtools/third_party/libc++abi/libc++abi.a
+  build_webrtc obj/libwebrtc.a obj/buildtools/third_party/libc++/libc++.a obj/buildtools/third_party/libc++abi/libc++abi.a ${TESTS:+simplex:$TESTS}
 
   local obj_dir="${SRC_DIR}/${GN_OUT}/obj"
   local target
@@ -136,6 +140,7 @@ build_linux() {
   done
   archive_objects "${obj_dir}/libc++.a" "${obj_dir}/buildtools/third_party/libc++/libc++"
   archive_objects "${obj_dir}/libc++abi.a" "${obj_dir}/buildtools/third_party/libc++abi/libc++abi"
+  archive_objects "${obj_dir}/libsx_jsoncpp.a" "${obj_dir}/third_party/jsoncpp/jsoncpp"
 
   git -C "$WEBRTC_JAVA_DIR" checkout -- .
   git -C "$WEBRTC_JAVA_DIR" apply "${ROOT_DIR}"/patches/webrtc-java/*.patch
@@ -150,7 +155,7 @@ build_linux() {
     -DCMAKE_AR="${LLVM_BIN}/llvm-ar" \
     -DCMAKE_C_FLAGS="--target=${TRIPLE}" \
     -DCMAKE_CXX_FLAGS="--target=${TRIPLE}" \
-    -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -Wl,--version-script=${ROOT_DIR}/simplex/jni_exports.lst" \
+    -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -Wl,--version-script=${ROOT_DIR}/simplex/jni_exports.lst -Wl,--whole-archive ${obj_dir}/simplex/libsx_webrtc.a -Wl,--no-whole-archive ${obj_dir}/libsx_jsoncpp.a" \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
     -DDEFERRED_SYSROOT="$SYSROOT" \
     -DTARGET_CPU="$CPU" \
@@ -162,6 +167,9 @@ build_linux() {
   cp "${jni_build_dir}/libwebrtc-java-${CLASSIFIER}.so" "$OUT_DIR"
   check_jni_exports "${OUT_DIR}/libwebrtc-java-${CLASSIFIER}.so"
   build_webrtc_java_classes
+  if [ -n "$TESTS" ]; then
+    "${SRC_DIR}/${GN_OUT}/${TESTS}"
+  fi
 }
 
 rm -rf "$OUT_DIR"

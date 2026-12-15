@@ -1,0 +1,265 @@
+diff --git a/webrtc-jni/src/main/cpp/include/JNI_PeerConnectionFactory.h b/webrtc-jni/src/main/cpp/include/JNI_PeerConnectionFactory.h
+index de1f3a4..1a9efaa 100644
+--- a/webrtc-jni/src/main/cpp/include/JNI_PeerConnectionFactory.h
++++ b/webrtc-jni/src/main/cpp/include/JNI_PeerConnectionFactory.h
+@@ -82,10 +82,10 @@ extern "C" {
+ 	/*
+ 	 * Class:     dev_onvoid_webrtc_PeerConnectionFactory
+ 	 * Method:    initialize
+-	 * Signature: (Ljava/util/Map;Ldev/onvoid/webrtc/media/audio/AudioDeviceModuleBase;Ldev/onvoid/webrtc/media/audio/AudioProcessing;Ldev/onvoid/webrtc/media/video/codec/VideoEncoderFactory;Ldev/onvoid/webrtc/media/video/codec/VideoDecoderFactory;Ldev/onvoid/webrtc/media/audio/codec/AudioEncoderFactory;Ldev/onvoid/webrtc/media/audio/codec/AudioDecoderFactory;ZZ)V
++	 * Signature: (Ljava/util/Map;Ldev/onvoid/webrtc/media/audio/AudioDeviceModuleBase;Ldev/onvoid/webrtc/media/audio/AudioProcessing;Ldev/onvoid/webrtc/media/video/codec/VideoEncoderFactory;Ldev/onvoid/webrtc/media/video/codec/VideoDecoderFactory;Ldev/onvoid/webrtc/media/audio/codec/AudioEncoderFactory;Ldev/onvoid/webrtc/media/audio/codec/AudioDecoderFactory;ZZJ)V
+ 	 */
+ 	JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_PeerConnectionFactory_initialize
+-	(JNIEnv *, jobject, jobject, jobject, jobject, jobject, jobject, jobject, jobject, jboolean, jboolean);
++	(JNIEnv *, jobject, jobject, jobject, jobject, jobject, jobject, jobject, jobject, jboolean, jboolean, jlong);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/webrtc-jni/src/main/cpp/include/JNI_RTCRtpReceiver.h b/webrtc-jni/src/main/cpp/include/JNI_RTCRtpReceiver.h
+index b1cb036..f4eab9b 100644
+--- a/webrtc-jni/src/main/cpp/include/JNI_RTCRtpReceiver.h
++++ b/webrtc-jni/src/main/cpp/include/JNI_RTCRtpReceiver.h
+@@ -95,6 +95,9 @@ extern "C" {
+ 	JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpReceiver_dispose
+ 	(JNIEnv *, jobject);
+ 
++	JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpReceiver_setFrameDecryptor
++	(JNIEnv *, jobject, jlong);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/webrtc-jni/src/main/cpp/include/JNI_RTCRtpSender.h b/webrtc-jni/src/main/cpp/include/JNI_RTCRtpSender.h
+index d10f81a..7dfec7c 100644
+--- a/webrtc-jni/src/main/cpp/include/JNI_RTCRtpSender.h
++++ b/webrtc-jni/src/main/cpp/include/JNI_RTCRtpSender.h
+@@ -127,6 +127,9 @@ extern "C" {
+ 	JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpSender_dispose
+ 	(JNIEnv *, jobject);
+ 
++	JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpSender_setFrameEncryptor
++	(JNIEnv *, jobject, jlong);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp b/webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp
+index 9b10c3b..fa6ca1b 100644
+--- a/webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp
++++ b/webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp
+@@ -54,6 +54,7 @@
+ 
+ #include "api/make_ref_counted.h"
+ #include "api/media_stream_interface.h"
++#include "api/packet_socket_factory.h"
+ #include "rtc_base/logging.h"
+ #include "rtc_base/thread.h"
+ 
+@@ -63,7 +64,8 @@
+ JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_PeerConnectionFactory_initialize
+ (JNIEnv * env, jobject caller, jobject jFieldTrials, jobject audioModule, jobject audioProcessing,
+ 	jobject jVideoEncoderFactory, jobject jVideoDecoderFactory, jobject jAudioEncoderFactory,
+-	jobject jAudioDecoderFactory, jboolean hardwareEncoders, jboolean hardwareDecoders)
++	jobject jAudioDecoderFactory, jboolean hardwareEncoders, jboolean hardwareDecoders,
++	jlong packetSocketFactory)
+ {
+ 	jni::CallFromJava(env, [&]() {
+ 		webrtc::AudioDeviceModule * audioDevModule = (audioModule != nullptr)
+@@ -160,6 +162,11 @@ JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_PeerConnectionFactory_initialize
+ 			dependencies.socket_factory = networkThread->socketserver();
+ 			dependencies.event_log_factory = std::make_unique<webrtc::RtcEventLogFactory>();
+ 
++			if (packetSocketFactory != 0) {
++				dependencies.packet_socket_factory = std::unique_ptr<webrtc::PacketSocketFactory>(
++					reinterpret_cast<webrtc::PacketSocketFactory *>(packetSocketFactory));
++			}
++
+ 			webrtc::Environment environment = webrtc::CreateEnvironment(std::move(fieldTrials));
+ 			dependencies.env = environment;
+ 			dependencies.adm = proxy;
+diff --git a/webrtc-jni/src/main/cpp/src/JNI_RTCRtpReceiver.cpp b/webrtc-jni/src/main/cpp/src/JNI_RTCRtpReceiver.cpp
+index a4ce0b6..6d536a3 100644
+--- a/webrtc-jni/src/main/cpp/src/JNI_RTCRtpReceiver.cpp
++++ b/webrtc-jni/src/main/cpp/src/JNI_RTCRtpReceiver.cpp
+@@ -157,6 +157,18 @@ JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpReceiver_applyTransform
+ 	});
+ }
+ 
++JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpReceiver_setFrameDecryptor
++(JNIEnv * env, jobject caller, jlong nativeFrameDecryptor)
++{
++	jni::CallFromJava(env, [&]() {
++		jni::NativeLease<webrtc::RtpReceiverInterface> receiver(env, caller);
++		CHECK_HANDLE(receiver);
++
++		receiver->SetFrameDecryptor(webrtc::scoped_refptr<webrtc::FrameDecryptorInterface>(
++			reinterpret_cast<webrtc::FrameDecryptorInterface *>(nativeFrameDecryptor)));
++	});
++}
++
+ JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpReceiver_requestKeyFrame
+ (JNIEnv * env, jobject caller)
+ {
+diff --git a/webrtc-jni/src/main/cpp/src/JNI_RTCRtpSender.cpp b/webrtc-jni/src/main/cpp/src/JNI_RTCRtpSender.cpp
+index 7565e2c..d21b179 100644
+--- a/webrtc-jni/src/main/cpp/src/JNI_RTCRtpSender.cpp
++++ b/webrtc-jni/src/main/cpp/src/JNI_RTCRtpSender.cpp
+@@ -213,6 +213,18 @@ JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpSender_generateKeyFrame
+ 	});
+ }
+ 
++JNIEXPORT void JNICALL Java_dev_onvoid_webrtc_RTCRtpSender_setFrameEncryptor
++(JNIEnv * env, jobject caller, jlong nativeFrameEncryptor)
++{
++	jni::CallFromJava(env, [&]() {
++		jni::NativeLease<webrtc::RtpSenderInterface> sender(env, caller);
++		CHECK_HANDLE(sender);
++
++		sender->SetFrameEncryptor(webrtc::scoped_refptr<webrtc::FrameEncryptorInterface>(
++			reinterpret_cast<webrtc::FrameEncryptorInterface *>(nativeFrameEncryptor)));
++	});
++}
++
+ JNIEXPORT jobject JNICALL Java_dev_onvoid_webrtc_RTCRtpSender_createVideoFrameInjector
+ (JNIEnv * env, jobject caller, jobject jObserver)
+ {
+diff --git a/webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java b/webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java
+index 3b0e6e2..83eb8a3 100644
+--- a/webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java
++++ b/webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java
+@@ -103,7 +103,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 * Creates an instance of PeerConnectionFactory.
+ 	 */
+ 	public PeerConnectionFactory() {
+-		initialize(null, null, null, null, null, null, null, false, false);
++		initialize(null, null, null, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -113,7 +113,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 * @param audioProcessing The custom audio processing module.
+ 	 */
+ 	public PeerConnectionFactory(AudioProcessing audioProcessing) {
+-		initialize(null, null, audioProcessing, null, null, null, null, false, false);
++		initialize(null, null, audioProcessing, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -123,7 +123,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 * @param audioModule The custom audio device module.
+ 	 */
+ 	public PeerConnectionFactory(AudioDeviceModuleBase audioModule) {
+-		initialize(null, audioModule, null, null, null, null, null, false, false);
++		initialize(null, audioModule, null, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -135,7 +135,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 */
+ 	public PeerConnectionFactory(AudioDeviceModuleBase audioModule,
+ 			AudioProcessing audioProcessing) {
+-		initialize(null, audioModule, audioProcessing, null, null, null, null, false, false);
++		initialize(null, audioModule, audioProcessing, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -147,7 +147,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 *                    non-null and non-empty.
+ 	 */
+ 	public PeerConnectionFactory(Map<String, String> fieldTrials) {
+-		initialize(fieldTrials, null, null, null, null, null, null, false, false);
++		initialize(fieldTrials, null, null, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -161,7 +161,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 */
+ 	public PeerConnectionFactory(Map<String, String> fieldTrials,
+ 			AudioProcessing audioProcessing) {
+-		initialize(fieldTrials, null, audioProcessing, null, null, null, null, false, false);
++		initialize(fieldTrials, null, audioProcessing, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -175,7 +175,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 */
+ 	public PeerConnectionFactory(Map<String, String> fieldTrials,
+ 			AudioDeviceModuleBase audioModule) {
+-		initialize(fieldTrials, audioModule, null, null, null, null, null, false, false);
++		initialize(fieldTrials, audioModule, null, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -190,7 +190,7 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 	 */
+ 	public PeerConnectionFactory(Map<String, String> fieldTrials,
+ 			AudioDeviceModuleBase audioModule, AudioProcessing audioProcessing) {
+-		initialize(fieldTrials, audioModule, audioProcessing, null, null, null, null, false, false);
++		initialize(fieldTrials, audioModule, audioProcessing, null, null, null, null, false, false, 0);
+ 	}
+ 
+ 	/**
+@@ -216,7 +216,8 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 
+ 		initialize(builder.fieldTrials, builder.audioModule, builder.audioProcessing,
+ 				encoderFactory, decoderFactory, builder.audioEncoderFactory,
+-				builder.audioDecoderFactory, hardwareEncoders, hardwareDecoders);
++				builder.audioDecoderFactory, hardwareEncoders, hardwareDecoders,
++				builder.packetSocketFactory);
+ 	}
+ 
+ 	/**
+@@ -427,7 +428,8 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 			VideoDecoderFactory videoDecoderFactory,
+ 			AudioEncoderFactory audioEncoderFactory,
+ 			AudioDecoderFactory audioDecoderFactory,
+-			boolean hardwareEncoders, boolean hardwareDecoders);
++			boolean hardwareEncoders, boolean hardwareDecoders,
++			long packetSocketFactory);
+ 
+ 	private native AudioTrackSource createAudioSourceInternal(AudioOptions options);
+ 
+@@ -467,10 +469,17 @@ public class PeerConnectionFactory extends DisposableNativeObject {
+ 
+ 		private AudioDecoderFactory audioDecoderFactory;
+ 
++		private long packetSocketFactory;
++
+ 
+ 		private Builder() {
+ 		}
+ 
++		public Builder setPacketSocketFactory(long nativePacketSocketFactory) {
++			this.packetSocketFactory = nativePacketSocketFactory;
++			return this;
++		}
++
+ 		/**
+ 		 * Sets the field trials, which allow enabling experimental WebRTC
+ 		 * features.
+diff --git a/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpReceiver.java b/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpReceiver.java
+index 40d0b00..2656eb0 100644
+--- a/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpReceiver.java
++++ b/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpReceiver.java
+@@ -166,6 +166,8 @@ public class RTCRtpReceiver extends DisposableNativeObject {
+ 	 */
+ 	public native void requestKeyFrame();
+ 
++	public native void setFrameDecryptor(long nativeFrameDecryptor);
++
+ 	/**
+ 	 * Sets how long, in milliseconds, the jitter buffer of this receiver should
+ 	 * hold media at least before it is played out, as {@code
+diff --git a/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpSender.java b/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpSender.java
+index b161213..088c36a 100644
+--- a/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpSender.java
++++ b/webrtc/src/main/java/dev/onvoid/webrtc/RTCRtpSender.java
+@@ -205,6 +205,8 @@ public class RTCRtpSender extends DisposableNativeObject {
+ 	 */
+ 	public native void generateKeyFrame();
+ 
++	public native void setFrameEncryptor(long nativeFrameEncryptor);
++
+ 	/**
+ 	 * Creates an injector that sends video frames that are already encoded
+ 	 * on this sender, in place of a track.

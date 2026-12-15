@@ -151,7 +151,7 @@ build_webrtc() {
   rm -rf "${SRC_DIR}/simplex"
   cp -R "${ROOT_DIR}/simplex" "${SRC_DIR}/simplex"
   (cd "$SRC_DIR" && gn gen "$GN_OUT" --root-target=//simplex --args="${COMMON_GN_ARGS} ${GN_ARGS}")
-  (cd "$SRC_DIR" && autoninja -C "$GN_OUT" simplex "$@")
+  (cd "$SRC_DIR" && autoninja -k 0 -C "$GN_OUT" simplex "$@")
 }
 
 build_android() {

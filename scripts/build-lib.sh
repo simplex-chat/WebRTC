@@ -67,6 +67,23 @@ check_jni_exports() {
     echo "$1 does not export JNI_OnLoad" >&2
     exit 1
   fi
+  echo "$1 exports $(grep -c '^Java_' <<< "$exports") Java_* symbols"
+}
+
+gn_deps() {
+  (cd "$SRC_DIR" && gn desc "$GN_OUT" "$1" deps --root-target=//simplex) | sort
+}
+
+check_upstream_deps() {
+  local upstream ours missing
+  upstream="$(gn_deps //sdk/android:libjingle_peerconnection_so)"
+  ours="$(gn_deps //simplex:webrtc-simplex)"
+  missing="$(comm -23 <(echo "$upstream") <(echo "$ours"))"
+  if [ -n "$missing" ]; then
+    echo "//simplex:webrtc-simplex lacks dependencies of //sdk/android:libjingle_peerconnection_so:" >&2
+    echo "$missing" >&2
+    exit 1
+  fi
 }
 
 archive_objects() {
@@ -77,6 +94,7 @@ archive_objects() {
 sync_webrtc() {
   export PATH="${ROOT_DIR}/third_party/depot_tools:${PATH}"
   export DEPOT_TOOLS_UPDATE=0
+  export DEPOT_TOOLS_METRICS=0
   ensure_bootstrap
 
   cat > "${WEBRTC_DIR}/.gclient" <<EOF
@@ -97,7 +115,7 @@ EOF
     echo "target_cpu = [\"${GCLIENT_TARGET_CPU}\"]" >> "${WEBRTC_DIR}/.gclient"
   fi
   git -C "$SRC_DIR" checkout -- .
-  (cd "$WEBRTC_DIR" && gclient sync --no-history --shallow)
+  (cd "$WEBRTC_DIR" && gclient sync --no-history)
 }
 
 build_webrtc() {
@@ -108,9 +126,10 @@ build_webrtc() {
 }
 
 build_android() {
-  git -C "$ROOT_DIR" submodule update --init --depth 1 webrtc/src third_party/depot_tools
+  git -C "$ROOT_DIR" submodule update --init --checkout --depth 1 webrtc/src third_party/depot_tools
   sync_webrtc
   build_webrtc
+  check_upstream_deps
   cp "${SRC_DIR}/${GN_OUT}/libwebrtc-simplex.so" "${SRC_DIR}/${GN_OUT}/lib.java/sdk/android/libwebrtc.jar" "$OUT_DIR"
   check_jni_exports "${OUT_DIR}/libwebrtc-simplex.so"
 }
@@ -126,7 +145,7 @@ build_webrtc_java_classes() {
 }
 
 build_linux() {
-  git -C "$ROOT_DIR" submodule update --init --depth 1 webrtc/src third_party/depot_tools third_party/webrtc-java
+  git -C "$ROOT_DIR" submodule update --init --checkout --depth 1 webrtc/src third_party/depot_tools third_party/webrtc-java
   sync_webrtc
   git -C "$SRC_DIR" apply \
     "${WEBRTC_JAVA_DIR}"/webrtc-jni/src/main/cpp/dependencies/webrtc/patches/common/*.patch \
@@ -180,3 +199,5 @@ case "$TARGET" in
   android-*) build_android ;;
   linux-*) build_linux ;;
 esac
+ls -l "$OUT_DIR"
+(cd "$OUT_DIR" && sha256sum *)

@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/lib-build.yml"
       - ".gitmodules"
+      - "patches/webrtc-java/**"
       - "scripts/build-lib.sh"
       - "simplex/**"
       - "third_party/**"
@@ -18,13 +19,13 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  android:
+  build:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        target: [android-arm64, android-arm]
+        target: [android-arm64, android-arm, linux-x64, linux-arm64]
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift

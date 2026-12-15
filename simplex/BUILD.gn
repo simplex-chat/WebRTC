@@ -6,6 +6,13 @@ group("simplex") {
       ":webrtc-simplex",
       "../sdk/android:libwebrtc",
     ]
+  } else {
+    deps = [
+      "../api:frame_transformer_factory",
+      "../api/video:adapted_video_track_source",
+      "../api/video:video_adapter",
+      "../api/video:video_broadcaster",
+    ]
   }
 }
 

@@ -1,0 +1,40 @@
+import("../webrtc.gni")
+
+group("simplex") {
+  if (is_android) {
+    deps = [
+      ":webrtc-simplex",
+      "../sdk/android:libwebrtc",
+    ]
+  }
+}
+
+if (is_android) {
+  rtc_shared_library("webrtc-simplex") {
+    sources = [ "../sdk/android/src/jni/jni_onload.cc" ]
+
+    suppressed_configs += [ "//build/config/android:hide_all_but_jni_onload" ]
+    configs += [ "//build/config/android:hide_all_but_jni" ]
+    ldflags = [
+      "-lEGL",
+      "-Wl,--build-id",
+    ]
+
+    deps = [
+      "../rtc_base:checks",
+      "../rtc_base:logging",
+      "../rtc_base:ssl_adapter",
+      "../sdk/android:dav1d_av1_jni",
+      "../sdk/android:internal_jni",
+      "../sdk/android:libjingle_peerconnection_jni",
+      "../sdk/android:libjingle_peerconnection_metrics_default_jni",
+      "../sdk/android:native_api_jni",
+      "../sdk/android:video_egl_jni",
+      "//third_party/jni_zero",
+    ]
+    output_extension = "so"
+
+    java_targets =
+        [ "../sdk/android:libjingle_peerconnection_metrics_default_java" ]
+  }
+}

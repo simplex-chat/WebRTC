@@ -31,8 +31,9 @@ on:
   push:
     paths:
       - ".github/workflows/webrtc-build.yml"
-      - "patches/**"
-      - "scripts/**"
+      - "patches/*.patch"
+      - "scripts/build.sh"
+      - "scripts/clean.sh"
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

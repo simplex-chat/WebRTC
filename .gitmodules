@@ -1,0 +1,6 @@
+[submodule "webrtc/src"]
+	path = webrtc/src
+	url = https://webrtc.googlesource.com/src.git
+[submodule "third_party/depot_tools"]
+	path = third_party/depot_tools
+	url = https://chromium.googlesource.com/chromium/tools/depot_tools.git

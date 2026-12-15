@@ -33,13 +33,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [android-arm64, android-arm, linux-x64, linux-arm64]
+        target: [android-arm64, android-arm, android-x64, linux-x64, linux-arm64]
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/local/.ghcup /usr/share/dotnet /usr/share/swift
 
       - name: Check out repository code
         uses: actions/checkout@v6
+
+      - name: Prepare the emulator
+        if: matrix.target == 'android-x64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
 
       - name: Build the library
         run: scripts/build-lib.sh ${{ matrix.target }}

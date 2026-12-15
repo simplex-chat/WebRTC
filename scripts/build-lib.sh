@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TARGET="${1:?usage: scripts/build-lib.sh <android-arm64|android-arm|linux-x64|linux-arm64>}"
+TARGET="${1:?usage: scripts/build-lib.sh <android-arm64|android-arm|android-x64|linux-x64|linux-arm64>}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WEBRTC_DIR="${ROOT_DIR}/webrtc"
 SRC_DIR="${WEBRTC_DIR}/src"
@@ -13,6 +13,13 @@ COMMON_GN_ARGS='is_debug=false is_component_build=false rtc_include_tests=false 
 DESKTOP_GN_ARGS='treat_warnings_as_errors=false rtc_use_perfetto=false rtc_rust=false use_rtti=true rtc_use_h264=false rtc_use_h265=true symbol_level=0'
 LINUX_GN_ARGS="rtc_use_pipewire=true simplex_jni_include_dirs=[\"${JNI_INCLUDE_DIR}\",\"${JNI_INCLUDE_DIR}/linux\"] ${DESKTOP_GN_ARGS}"
 WEBRTC_JAVA_EXTRA_TARGETS='api/video:adapted_video_track_source api/video:video_adapter api/video:video_broadcaster api:frame_transformer_factory'
+ANDROID_SDK_DIR="${SRC_DIR}/third_party/android_sdk/public"
+ANDROID_BUILD_TOOLS="${ANDROID_SDK_DIR}/build-tools/37.0.0"
+ANDROID_JAR="${ANDROID_SDK_DIR}/platforms/android-37.2/android.jar"
+ADB="${ANDROID_SDK_DIR}/platform-tools/adb"
+JDK_BIN="${SRC_DIR}/third_party/jdk/current/bin"
+ANDROID_IMAGE_URL='https://dl.google.com/android/repository/sys-img/android/x86_64-26_r01.zip'
+ANDROID_IMAGE_SHA256='78a79eb02751b19b6626b785f05d5b0ab3a283596fe9d29e54905090a36fe77d'
 
 GCLIENT_TARGET_CPU=
 TESTS=
@@ -26,6 +33,12 @@ case "$TARGET" in
     GCLIENT_TARGET_OS=android
     GN_OUT="out/${TARGET}"
     GN_ARGS='target_os="android" target_cpu="arm" arm_version=7 android_static_analysis="off"'
+    ;;
+  android-x64)
+    GCLIENT_TARGET_OS=android
+    GN_OUT="out/${TARGET}"
+    GN_ARGS='target_os="android" target_cpu="x64" android_static_analysis="off"'
+    TESTS=sx_webrtc_tests
     ;;
   linux-x64)
     GCLIENT_TARGET_OS=linux
@@ -144,11 +157,72 @@ build_webrtc() {
 build_android() {
   git -C "$ROOT_DIR" submodule update --init --checkout --depth 1 webrtc/src third_party/depot_tools
   sync_webrtc
-  build_webrtc
+  build_webrtc ${TESTS:+simplex:$TESTS}
   check_upstream_deps
   cp "${SRC_DIR}/${GN_OUT}/libwebrtc-simplex.so" "${SRC_DIR}/${GN_OUT}/lib.java/simplex/libwebrtc-simplex.jar" "$OUT_DIR"
   check_jni_exports "${OUT_DIR}/libwebrtc-simplex.so"
   check_jar_classes "${OUT_DIR}/libwebrtc-simplex.jar" "${SRC_DIR}/${GN_OUT}/lib.java/sdk/android/libwebrtc.jar"
+  if [ -n "$TESTS" ]; then
+    test_android
+  fi
+}
+
+build_test_apk() {
+  local apk_dir="$1"
+  local test_src="${ROOT_DIR}/simplex/test/android"
+  local sources classes
+  mapfile -t sources < <(find "$test_src" -name '*.java')
+  mkdir -p "${apk_dir}/classes" "${apk_dir}/dex" "${apk_dir}/lib/x86_64"
+  "${JDK_BIN}/javac" --release 11 -classpath "${ANDROID_JAR}:${OUT_DIR}/libwebrtc-simplex.jar" -d "${apk_dir}/classes" "${sources[@]}"
+  mapfile -t classes < <(find "${apk_dir}/classes" -name '*.class')
+  "${JDK_BIN}/java" -cp "${ANDROID_BUILD_TOOLS}/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$ANDROID_JAR" \
+    --output "${apk_dir}/dex" "${OUT_DIR}/libwebrtc-simplex.jar" "${classes[@]}"
+  "${ANDROID_BUILD_TOOLS}/aapt2" link -o "${apk_dir}/unaligned.apk" --manifest "${test_src}/AndroidManifest.xml" -I "$ANDROID_JAR"
+  cp "${OUT_DIR}/libwebrtc-simplex.so" "${apk_dir}/lib/x86_64"
+  (cd "${apk_dir}/dex" && zip -q ../unaligned.apk classes*.dex)
+  (cd "$apk_dir" && zip -q -r unaligned.apk lib)
+  "${ANDROID_BUILD_TOOLS}/zipalign" -f 4 "${apk_dir}/unaligned.apk" "${apk_dir}/aligned.apk"
+  "${JDK_BIN}/java" -jar "${ANDROID_BUILD_TOOLS}/lib/apksigner.jar" sign --ks "${SRC_DIR}/build/android/chromium-debug.keystore" \
+    --ks-pass pass:chromium --ks-key-alias chromiumdebugkey --out "${apk_dir}/test.apk" "${apk_dir}/aligned.apk"
+}
+
+start_emulator() {
+  local test_dir="$1"
+  local image_dir="${ANDROID_SDK_DIR}/system-images/android-26/default"
+  local avd_dir="${test_dir}/avd"
+  curl -fsSL --retry 3 -o "${test_dir}/image.zip" "$ANDROID_IMAGE_URL"
+  echo "${ANDROID_IMAGE_SHA256}  ${test_dir}/image.zip" | sha256sum -c
+  rm -rf "$image_dir"
+  unzip -q "${test_dir}/image.zip" -d "$image_dir"
+  rm "${test_dir}/image.zip"
+  mkdir -p "${avd_dir}/sx.avd"
+  printf '%s\n' "path=${avd_dir}/sx.avd" target=android-26 > "${avd_dir}/sx.ini"
+  printf '%s\n' abi.type=x86_64 hw.cpu.arch=x86_64 hw.ramSize=2048 image.sysdir.1=system-images/android-26/default/x86_64/ \
+    > "${avd_dir}/sx.avd/config.ini"
+  ANDROID_SDK_ROOT="$ANDROID_SDK_DIR" ANDROID_AVD_HOME="$avd_dir" "${ANDROID_SDK_DIR}/emulator/emulator" -avd sx \
+    -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "${test_dir}/emulator.log" 2>&1 &
+  if ! timeout 600 "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; then
+    cat "${test_dir}/emulator.log"
+    exit 1
+  fi
+}
+
+test_android() {
+  local test_dir="${ROOT_DIR}/out/test-${TARGET}"
+  local result
+  rm -rf "$test_dir"
+  mkdir -p "$test_dir"
+  build_test_apk "${test_dir}/apk"
+  start_emulator "$test_dir"
+  "$ADB" push "${SRC_DIR}/${GN_OUT}/${TESTS}" /data/local/tmp/
+  "$ADB" shell "/data/local/tmp/${TESTS}"
+  "$ADB" install "${test_dir}/apk/test.apk"
+  result="$("$ADB" shell am instrument -w chat.simplex.webrtc.test/.LibraryTest | tr -d '\r')"
+  echo "$result"
+  if ! grep -qx 'INSTRUMENTATION_CODE: -1' <<< "$result"; then
+    "$ADB" logcat -d -t 500
+    exit 1
+  fi
 }
 
 build_webrtc_java_classes() {

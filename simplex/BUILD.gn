@@ -181,7 +181,7 @@ if (is_android) {
   }
 }
 
-if (is_linux) {
+if (is_linux || is_android) {
   rtc_executable("sx_webrtc_tests") {
     testonly = true
     suppressed_configs += [ "//build/config/clang:unsafe_buffers" ]

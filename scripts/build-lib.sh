@@ -35,7 +35,7 @@ case "$TARGET" in
     TESTS=sx_webrtc_tests
     CLASSIFIER=linux-x86_64
     TRIPLE=x86_64-linux-gnu
-    SYSROOT="${SRC_DIR}/build/linux/debian_bullseye_amd64-sysroot"
+    SYSROOT_ARCH=amd64
     ;;
   linux-arm64)
     GCLIENT_TARGET_OS=linux
@@ -45,7 +45,7 @@ case "$TARGET" in
     GN_ARGS="target_cpu=\"arm64\" custom_toolchain=\"//build/toolchain/linux:clang_arm64\" ${LINUX_GN_ARGS}"
     CLASSIFIER=linux-aarch64
     TRIPLE=aarch64-linux-gnu
-    SYSROOT="${SRC_DIR}/build/linux/debian_bullseye_arm64-sysroot"
+    SYSROOT_ARCH=arm64
     ;;
   *)
     echo "unknown target: ${TARGET}" >&2
@@ -144,6 +144,8 @@ build_linux() {
 
   git -C "$WEBRTC_JAVA_DIR" checkout -- .
   git -C "$WEBRTC_JAVA_DIR" apply "${ROOT_DIR}"/patches/webrtc-java/*.patch
+  local jni_linux_dir="${WEBRTC_JAVA_DIR}/webrtc-jni/src/main/cpp/dependencies/webrtc/linux"
+  python3 "${jni_linux_dir}/sysroot/install-sysroot.py" --arch="$SYSROOT_ARCH"
   local jni_build_dir="${ROOT_DIR}/out/jni-${TARGET}"
   rm -rf "$jni_build_dir"
   cmake -S "${WEBRTC_JAVA_DIR}/webrtc-jni/src/main/cpp" -B "$jni_build_dir" \
@@ -157,7 +159,7 @@ build_linux() {
     -DCMAKE_CXX_FLAGS="--target=${TRIPLE}" \
     -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -Wl,--version-script=${ROOT_DIR}/simplex/jni_exports.lst -Wl,--whole-archive ${obj_dir}/simplex/libsx_webrtc.a -Wl,--no-whole-archive ${obj_dir}/libsx_jsoncpp.a" \
     -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-    -DDEFERRED_SYSROOT="$SYSROOT" \
+    -DDEFERRED_SYSROOT="${jni_linux_dir}/debian_bullseye_${SYSROOT_ARCH}-sysroot" \
     -DTARGET_CPU="$CPU" \
     -DWEBRTC_TOOLCHAIN_FILE= \
     -DWEBRTC_SRC_DIR="$WEBRTC_DIR" \

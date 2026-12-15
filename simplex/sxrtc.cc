@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -289,8 +290,9 @@ class Connection : public webrtc::PeerConnectionObserver,
 
   int Send(const uint8_t* data, size_t size) {
     if (dc_->state() != webrtc::DataChannelInterface::kOpen ||
-        !dc_->Send(webrtc::DataBuffer(webrtc::CopyOnWriteBuffer(data, size),
-                                      true))) {
+        !dc_->Send(webrtc::DataBuffer(
+            webrtc::CopyOnWriteBuffer(std::span<const uint8_t>(data, size)),
+            true))) {
       return -1;
     }
     while (true) {

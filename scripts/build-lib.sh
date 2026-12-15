@@ -86,6 +86,22 @@ check_upstream_deps() {
   fi
 }
 
+check_jar_classes() {
+  local unexpected missing
+  unexpected="$(unzip -Z1 "$1" | grep -v -E '^(J|org/jni_zero|org/webrtc)/' || true)"
+  missing="$(comm -23 <(unzip -Z1 "$2" | sort) <(unzip -Z1 "$1" | sort))"
+  if [ -n "$unexpected" ]; then
+    echo "$1 has classes outside org.webrtc, org.jni_zero and J:" >&2
+    echo "$unexpected" >&2
+    exit 1
+  fi
+  if [ -n "$missing" ]; then
+    echo "$1 lacks classes of $2:" >&2
+    echo "$missing" >&2
+    exit 1
+  fi
+}
+
 archive_objects() {
   rm -f "$1"
   find "$2" -name '*.o' -print0 | xargs -0 "${LLVM_BIN}/llvm-ar" rcs "$1"
@@ -130,8 +146,9 @@ build_android() {
   sync_webrtc
   build_webrtc
   check_upstream_deps
-  cp "${SRC_DIR}/${GN_OUT}/libwebrtc-simplex.so" "${SRC_DIR}/${GN_OUT}/lib.java/sdk/android/libwebrtc.jar" "$OUT_DIR"
+  cp "${SRC_DIR}/${GN_OUT}/libwebrtc-simplex.so" "${SRC_DIR}/${GN_OUT}/lib.java/simplex/libwebrtc-simplex.jar" "$OUT_DIR"
   check_jni_exports "${OUT_DIR}/libwebrtc-simplex.so"
+  check_jar_classes "${OUT_DIR}/libwebrtc-simplex.jar" "${SRC_DIR}/${GN_OUT}/lib.java/sdk/android/libwebrtc.jar"
 }
 
 build_webrtc_java_classes() {

@@ -7,6 +7,7 @@ declare_args() {
 group("simplex") {
   if (is_android) {
     deps = [
+      ":libwebrtc-simplex",
       ":webrtc-simplex",
       "../sdk/android:libwebrtc",
     ]
@@ -134,6 +135,49 @@ if (is_android) {
 
     java_targets =
         [ "../sdk/android:libjingle_peerconnection_metrics_default_java" ]
+  }
+
+  java_library("webrtc_simplex_jni_java") {
+    supports_android = true
+    srcjar_deps = [ ":webrtc-simplex__jni_registration" ]
+  }
+
+  dist_jar("libwebrtc-simplex") {
+    output = "$root_out_dir/lib.java/simplex/$target_name.jar"
+    requires_android = true
+    deps = [
+      ":webrtc_simplex_jni_java",
+      "../rtc_base:base_java",
+      "../sdk/android:audio_api_java",
+      "../sdk/android:base_java",
+      "../sdk/android:builtin_audio_codecs_java",
+      "../sdk/android:camera_java",
+      "../sdk/android:default_video_codec_factory_java",
+      "../sdk/android:environment_java",
+      "../sdk/android:filevideo_java",
+      "../sdk/android:hwcodecs_java",
+      "../sdk/android:java_audio_device_module_java",
+      "../sdk/android:libaom_av1_encoder_java",
+      "../sdk/android:libjingle_peerconnection_metrics_default_java",
+      "../sdk/android:libvpx_vp8_java",
+      "../sdk/android:libvpx_vp9_java",
+      "../sdk/android:logging_java",
+      "../sdk/android:peerconnection_java",
+      "../sdk/android:screencapturer_java",
+      "../sdk/android:surfaceviewrenderer_java",
+      "../sdk/android:swcodecs_java",
+      "../sdk/android:video_api_java",
+      "../sdk/android:video_java",
+      "//third_party/jni_zero:jni_zero_java",
+    ]
+    jar_excluded_patterns = [
+      "META-INF/*",
+      "androidx/*",
+      "kotlin/*",
+      "org/chromium/*",
+      "org/intellij/*",
+      "org/jetbrains/*",
+    ]
   }
 }
 
